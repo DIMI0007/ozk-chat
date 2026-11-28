@@ -46,9 +46,9 @@ OZK Chat работает самостоятельно: OZK Notify и OZK Stats 
 
 ## Как установить
 
-1. Полностью закройте OBS. Скачайте **OZKChat-0.4.8-OBS33-Windows-x64** на странице [последней успешной сборки](https://github.com/DIMI0007/ozk-chat/actions/workflows/build-windows.yml) и распакуйте ZIP.
-2. Откройте `C:\ProgramData\obs-studio\plugins\`. Если там есть старая папка `stream-chat-obs`, удалите её. Скопируйте сюда папку `stream-chat-obs` из ZIP целиком.
-3. Запустите OBS. Откройте **Док-панели → OZK Chat**. В шестерёнке введите данные личных приложений нужных сервисов по [инструкции подключения](docs/REGISTER_APPS_RU.md), сохраните и выполните вход.
+1. Скачайте **OZKChat-0.4.8-OBS33-Windows-x64** из [последней успешной сборки](https://github.com/DIMI0007/ozk-chat/actions/workflows/build-windows.yml), распакуйте архив и полностью закройте OBS.
+2. Скопируйте папку `stream-chat-obs` в `C:\ProgramData\obs-studio\plugins\` для обычной или Steam OBS. Для Portable OBS используйте `plugins\` внутри папки самой OBS. При обновлении сначала сохраните копию старой папки.
+3. Проверьте путь `plugins\stream-chat-obs\stream-chat-obs.dll`, запустите OBS и откройте **Док-панели → OZK Chat**. Подключите нужные сервисы по [инструкции регистрации приложений](docs/REGISTER_APPS_RU.md).
 
 Внутри папки `stream-chat-obs` должны лежать файлы `stream-chat-obs.dll` и `Qt6WebSockets.dll`, а также папка `data`. Настройки входа хранятся отдельно и при замене папки не удаляются. [Подробная инструкция](docs/INSTALL_RU.md).
 
