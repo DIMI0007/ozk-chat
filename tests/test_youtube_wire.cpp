@@ -1,4 +1,5 @@
 #include "../src/youtube_wire.hpp"
+#include "../src/youtube_recovery.hpp"
 #include <QCoreApplication>
 #include <iostream>
 #include <cstdlib>
@@ -47,6 +48,16 @@ int main(int argc,char** argv){
 
     Batch extended;require(decode(stringField(50,"ignored")+payload,extended)&&extended.messages.size()==1,"Unknown protobuf field was not skipped safely");
     Batch ended;require(decode(stringField(2,"offline"),ended)&&ended.ended,"Offline marker was not recognized");
+    require(sc::youtube_recovery::resumeStream(200,"0",true,"next-page"),"Normal StreamList close did not resume");
+    require(sc::youtube_recovery::resumeStream(200,{},true,"next-page"),"Missing gRPC trailer prevented a normal resume");
+    require(!sc::youtube_recovery::resumeStream(200,"16",true,"next-page")&&
+            !sc::youtube_recovery::resumeStream(200,"0",false,"next-page")&&
+            !sc::youtube_recovery::resumeStream(200,"0",true,{}),"Failed StreamList response was resumed");
+    const QJsonObject limited{{"error",QJsonObject{{"errors",QJsonArray{QJsonObject{{"reason","rateLimitExceeded"}}}}}}};
+    require(sc::youtube_recovery::retryableRateLimit(403,limited),"403 rate limit stopped reconnection");
+    require(sc::youtube_recovery::retryableRateLimit(429,{}),"429 rate limit stopped reconnection");
+    const QJsonObject denied{{"error",QJsonObject{{"errors",QJsonArray{QJsonObject{{"reason","forbidden"}}}}}}};
+    require(!sc::youtube_recovery::retryableRateLimit(403,denied),"Permission denial was retried");
     const QByteArray tombstone=stringField(1007,stringField(101,"deleted-id")+stringField(2,varint(8*1+0)+varint(2)));
     Batch removed;require(decode(tombstone,removed)&&removed.messages.isEmpty()&&removed.removedIds.size()==1&&removed.removedIds.first()=="deleted-id","Tombstone was not converted into a removal");
     std::cout<<"YouTube StreamList request, response and bounded gRPC framing passed\n";
