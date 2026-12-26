@@ -34,6 +34,7 @@ add_library(${CMAKE_PROJECT_NAME} MODULE
   src/kick_wire.hpp
   src/youtube_chat.cpp
   src/youtube_chat.hpp
+  src/youtube_recovery.hpp
   src/youtube_wire.hpp)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs OBS::obs-frontend-api Qt6::Core Qt6::Widgets Qt6::Network Qt6::WebSockets crypt32)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE STREAM_CHAT_VERSION="${PROJECT_VERSION}")
