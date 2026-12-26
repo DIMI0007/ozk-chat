@@ -1,10 +1,12 @@
 #include "youtube_chat.hpp"
+#include "youtube_recovery.hpp"
 #include "traffic.hpp"
 #include "usage.hpp"
 #include <QNetworkRequest>
 #include <QDesktopServices>
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDebug>
 #include <QRandomGenerator>
 #include <QUrlQuery>
 #include <algorithm>
@@ -68,10 +70,10 @@ void YouTubeChat::request(const QUrl& url,const QByteArray& method,const QByteAr
     connect(reply,&QNetworkReply::finished,this,[this,reply,generation,callback=std::move(callback)]{
         CpuScope cpu;
         replies_.remove(reply);const int http=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const auto payload=reply->readAll();traffic::addReceived(payload.size());const auto data=QJsonDocument::fromJson(payload).object();reply->deleteLater();if(generation==generation_)callback(http,data);
+        const auto payload=reply->isOpen()?reply->readAll():QByteArray();traffic::addReceived(payload.size());const auto data=QJsonDocument::fromJson(payload).object();reply->deleteLater();if(generation==generation_)callback(http,data);
     });
 }
-void YouTubeChat::stopStream(){if(stream_){auto reply=stream_;stream_=nullptr;reply->disconnect(this);reply->abort();reply->deleteLater();}frames_.clear();ready_=false;}
+void YouTubeChat::stopStream(){if(stream_){auto reply=stream_;stream_=nullptr;reply->disconnect(this);reply->abort();reply->deleteLater();}frames_.clear();streamBatchReceived_=false;ready_=false;}
 void YouTubeChat::stopNetwork(){++generation_;stopStream();login_.stop();retry_.stop();expiry_.stop();search_.stop();viewerTimer_.stop();fallbackTimer_.stop();fallback_=false;fallbackPending_=false;viewerRequest_=false;refreshing_=false;finding_=false;verifier_.clear();const auto pending=replies_.values();replies_.clear();for(auto* reply:pending)reply->abort();}
 void YouTubeChat::setVisible(bool active){
     if(visible_==active)return;visible_=active;
@@ -129,7 +131,13 @@ void YouTubeChat::discover(){
     QUrl url("https://www.googleapis.com/youtube/v3/liveBroadcasts");QUrlQuery q;q.addQueryItem("part","snippet");q.addQueryItem("broadcastStatus","active");q.addQueryItem("broadcastType","all");q.addQueryItem("maxResults","50");url.setQuery(q);
     request(url,"GET",{},true,[this](int http,const QJsonObject& data){
         finding_=false;if(http==401){refresh();return;}
-        if(http!=200){if(http==403||http==429)search_.stop();setStatus(QString("YouTube: эфир недоступен (HTTP %1). Проверьте доступ и квоту API.").arg(http));return;}
+        if(http!=200){
+            if(youtube_recovery::retryableRateLimit(http,data)){
+                search_.setInterval(120000);search_.start();setStatus("YouTube: лимит запросов; повторим поиск через две минуты");
+            }else{if(http==403)search_.stop();setStatus(QString("YouTube: эфир недоступен (HTTP %1). Проверьте доступ и квоту API.").arg(http));}
+            return;
+        }
+        search_.setInterval(10000);
         QJsonArray choices;for(const auto& item:data.value("items").toArray()){
             const auto broadcast=item.toObject();const auto snippet=broadcast.value("snippet").toObject();const auto id=snippet.value("liveChatId").toString();
             if(!id.isEmpty()){
@@ -144,10 +152,12 @@ void YouTubeChat::discover(){
     });
 }
 void YouTubeChat::selectChat(const QString& id){if(id.isEmpty()||id.size()>512||!visible_)return;search_.stop();fallbackTimer_.stop();fallback_=false;fallbackPending_=false;stopStream();chatId_=id;videoId_=chatVideos_.value(id);viewerCount_=-1;viewerUpdated_={};pageToken_.clear();attempts_=0;authRetries_=0;seen_.clear();seenOrder_.clear();openStream();}
-void YouTubeChat::openStream(){
+void YouTubeChat::openStream(bool resume){
     if(!visible_||chatId_.isEmpty()||refreshing_)return;
     if(tokens_.value("expires_at").toDouble()<=double(QDateTime::currentSecsSinceEpoch()+60)){refresh();return;}
-    stopStream();retry_.stop();setStatus("YouTube: подключаем поток чата…");
+    if(resume){if(stream_)return;frames_.clear();streamBatchReceived_=false;}
+    else stopStream();
+    retry_.stop();if(!resume)setStatus("YouTube: подключаем поток чата…");
     if(streamActive_&&!videoId_.isEmpty()&&!viewerTimer_.isActive()){
         viewerTimer_.setInterval(60000);viewerTimer_.start();pollViewers();
     }
@@ -161,17 +171,30 @@ void YouTubeChat::openStream(){
         if(stream_!=reply){reply->deleteLater();return;}
         receive();if(stream_!=reply)return;
         const int http=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
-        const QByteArray grpc=reply->rawHeader("grpc-status");stream_=nullptr;reply->deleteLater();ready_=false;Q_EMIT changed();
+        const QByteArray grpc=reply->rawHeader("grpc-status");
+        const bool resume=youtube_recovery::resumeStream(http,grpc,streamBatchReceived_,pageToken_);
+        const int networkError=int(reply->error());
+        const QString expectedChat=chatId_;stream_=nullptr;reply->deleteLater();
+        if(resume){
+            // YouTube normally closes each StreamList RPC after about ten seconds.
+            // Continue with its nextPageToken without switching to quota-heavy polling.
+            QTimer::singleShot(250,this,[this,expectedChat]{
+                if(visible_&&chatId_==expectedChat&&!stream_&&!fallback_&&!refreshing_)openStream(true);
+            });
+            return;
+        }
+        qWarning().noquote()<<"[OZK Chat][YouTube] StreamList closed: http"<<http<<"grpc"<<grpc.left(8)<<"network"<<networkError;
+        ready_=false;Q_EMIT changed();
         if(http==401||grpc=="16"){if(authRetries_++<1){refresh();return;}setStatus("YouTube: требуется повторный вход");return;}
         if(grpc=="8"||http==429){setStatus("YouTube: квота API ограничена; автоматические повторы остановлены");return;}
         startFallback();
     });
     const QPointer<QNetworkReply> expected=reply;
-    QTimer::singleShot(20000,this,[this,expected]{if(expected&&stream_==expected&&!ready_)startFallback();});
+    QTimer::singleShot(20000,this,[this,expected]{if(expected&&stream_==expected&&!streamBatchReceived_)startFallback();});
 }
 void YouTubeChat::receive(){
     CpuScope cpu;
-    if(!stream_)return;
+    if(!stream_||!stream_->isOpen())return;
     if(stream_->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200){traffic::addReceived(stream_->readAll().size());return;}
     while(stream_&&stream_->bytesAvailable()){
         QVector<QByteArray> complete;
@@ -179,6 +202,7 @@ void YouTubeChat::receive(){
         if(!frames_.append(bytes,complete)){startFallback();return;}
         for(const auto& payload:complete){
             youtube_wire::Batch batch;if(!youtube_wire::decode(payload,batch)){startFallback();return;}
+            streamBatchReceived_=true;
             if(!batch.nextPage.isEmpty())pageToken_=batch.nextPage;
             if(!ready_){ready_=true;attempts_=0;authRetries_=0;setStatus("YouTube: чат подключён");Q_EMIT changed();}
             for(const auto& id:batch.removedIds)Q_EMIT removeMessage(id);
@@ -203,9 +227,23 @@ void YouTubeChat::pollFallback(){
     url.setQuery(query);
     request(url,"GET",{},true,[this,expectedChat](int http,const QJsonObject& data){
         fallbackPending_=false;if(!fallback_||chatId_!=expectedChat||!visible_)return;
+        if(http!=200)qWarning().noquote()<<"[OZK Chat][YouTube] fallback: http"<<http<<"reason"<<youtube_recovery::apiReason(data).left(48);
         if(http==401){refresh();return;}
-        if(http==429){fallbackTimer_.start(120000);setStatus("YouTube: квота API ограничена; повторим через две минуты");return;}
-        if(http==403){fallbackTimer_.stop();setStatus("YouTube: нет доступа к чату (HTTP 403)");return;}
+        if(youtube_recovery::retryableRateLimit(http,data)){
+            fallbackTimer_.start(120000);setStatus("YouTube: лимит запросов; повторим через две минуты");return;
+        }
+        if(http==400&&youtube_recovery::apiReason(data)=="pageTokenInvalid"){
+            pageToken_.clear();fallbackTimer_.start(15000);setStatus("YouTube: обновляем страницу чата");return;
+        }
+        if(http==403){
+            fallbackTimer_.stop();
+            if(youtube_recovery::apiReason(data)=="liveChatEnded"){
+                fallback_=false;chatId_.clear();pageToken_.clear();videoId_.clear();viewerTimer_.stop();viewerCount_=-1;
+                setStatus("YouTube: эфир завершён");if(streamActive_)search_.start();
+            }else if(youtube_recovery::apiReason(data)=="quotaExceeded")setStatus("YouTube: квота API исчерпана");
+            else setStatus("YouTube: нет доступа к чату (HTTP 403)");
+            Q_EMIT changed();return;
+        }
         if(http!=200){setStatus(QString("YouTube: повторное подключение (HTTP %1)").arg(http));fallbackTimer_.start(30000);return;}
         const auto token=data.value("nextPageToken").toString();if(!token.isEmpty())pageToken_=token;
         if(!ready_){ready_=true;attempts_=0;setStatus("YouTube: чат подключён через API");Q_EMIT changed();}
