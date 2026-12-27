@@ -228,6 +228,13 @@ QString compactStatus(QString value,const QString& platform){
     value.remove(platform+": ");
     if(platform=="Kick"&&value.contains("укажите канал"))return "Укажите канал";
     if(value.contains("укажите Client ID"))return "Настройте вход";
+    if(platform=="YouTube"){
+        if(value.contains("лимит запросов"))return "Лимит запросов";
+        if(value.contains("квота API исчерпана"))return "Квота исчерпана";
+        if(value.contains("нет доступа"))return "Нет доступа";
+        if(value.contains("повторный вход")||value.contains("войдите снова"))return "Войдите снова";
+        if(value.contains("обновляем страницу"))return "Восстанавливаем";
+    }
     if(platform=="Kick"&&value.contains("повторный вход"))return "Войдите снова";
     if(platform=="Kick"&&value.contains("ошибка получения канала (HTTP 404)"))return "Канал не найден";
     if(value.contains("активный эфир с чатом не найден",Qt::CaseInsensitive))return "Эфир не найден";
@@ -249,6 +256,9 @@ QString englishStatus(const QString& value){
     if(value=="Укажите канал")return "Set a channel";
     if(value=="Настройте вход")return "Set up sign-in";
     if(value=="Войдите снова")return "Sign in again";
+    if(value=="Лимит запросов")return "Rate limited";
+    if(value=="Квота исчерпана")return "Quota exhausted";
+    if(value=="Нет доступа")return "Access denied";
     if(value=="Канал не найден")return "Channel not found";
     if(value=="Подключён")return "Connected";
     if(value=="Не подключён")return "Not connected";
@@ -269,6 +279,8 @@ QString englishStatus(const QString& value){
 void paintStatus(QLabel* label,const QString& raw,const QString& platform,bool ready,bool english){
     const QString value=compactStatus(raw,platform);QString color="#8ea1c0";
     if(ready)color="#07df91";
+    else if(value=="Лимит запросов")color="#ffdc45";
+    else if(value=="Квота исчерпана"||value=="Нет доступа"||value=="Войдите снова")color="#ff8484";
     else if(value.contains("ошиб",Qt::CaseInsensitive)||value.contains("отклон",Qt::CaseInsensitive))color="#ff8484";
     else if(value=="Подключение"||value=="Восстанавливаем"||value.contains("подтверд",Qt::CaseInsensitive)||value.contains("заверша",Qt::CaseInsensitive)||value.contains("ищем",Qt::CaseInsensitive)||value.contains("эфир не найден",Qt::CaseInsensitive))color="#ffdc45";
     const QString shown=ready?(english?"Chat + send":"Чат + отправка"):(english?englishStatus(value):value);

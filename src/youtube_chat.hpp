@@ -25,26 +25,31 @@ public:
     QString clientId()const{return tokens_.value("client_id").toString();}
     QString clientSecret()const{return tokens_.value("client_secret").toString();}
     bool configured()const{return !clientId().isEmpty()&&!clientSecret().isEmpty();}
-    bool ready()const{return ready_;}bool signedIn()const{return configured()&&!tokens_.value("access_token").toString().isEmpty();}QString status()const{return status_;}
+    bool ready()const{return ready_&&visible_&&streamActive_&&!chatId_.isEmpty()&&!refreshing_;}bool signedIn()const{return configured()&&!tokens_.value("access_token").toString().isEmpty();}QString status()const{return status_;}
     int viewerCount()const{return viewerCount_;}
     bool viewerFresh()const{return viewerUpdated_.isValid()&&viewerUpdated_.secsTo(QDateTime::currentDateTimeUtc())<180;}
 Q_SIGNALS:
     void changed();void message(const sc::ChatMessage& message);void removeMessage(const QString& id);void broadcasts(const QJsonArray& choices);
     void sent(bool confirmed,const QString& reason);
 private:
+#ifdef STREAM_CHAT_TEST
+    friend struct YouTubeScenario;
+#endif
     using Reply=std::function<void(int,const QJsonObject&)>;
     void request(const QUrl& url,const QByteArray& method,const QByteArray& body,bool authorized,Reply callback);
     void setStatus(const QString& value);bool saveTokens(const QJsonObject& tokens);void refresh();
     bool clearTokens();
-    void openStream();void stopStream();void stopNetwork();void receive();void retry();
-    void startFallback();void pollFallback();
+    void openStream(bool resume=false);void stopStream();void stopNetwork(bool notify=true);void receive();
+    void stopSession(bool forget,bool notify=true);void finishChat();void scheduleRefresh();void unauthorized();
+    void startFallback();void pollFallback();void handlePoll(quint64 session,int http,const QJsonObject& data);
     void pollViewers();
     SecureStore vault_;QJsonObject tokens_;QNetworkAccessManager http_;OAuthLoopback login_;
-    QSet<QNetworkReply*> replies_;QPointer<QNetworkReply> stream_;youtube_wire::Frames frames_;
-    QTimer retry_,expiry_,search_,viewerTimer_,fallbackTimer_;QString status_="YouTube: не подключён",verifier_,chatId_,pageToken_,videoId_;
+    QSet<QNetworkReply*> replies_,sessionReplies_;QPointer<QNetworkReply> stream_;youtube_wire::Frames frames_;
+    QTimer retry_,expiry_,search_,viewerTimer_,fallbackTimer_,watchdog_;QString status_="YouTube: не подключён",verifier_,chatId_,pageToken_,videoId_;
     QHash<QString,QString> chatVideos_;QDateTime viewerUpdated_;int viewerCount_=-1;
-    QQueue<QString> seenOrder_;QSet<QString> seen_;quint64 generation_=0;
-    bool visible_=false,ready_=false,refreshing_=false,finding_=false,streamActive_=false,viewerRequest_=false,fallback_=false,fallbackPending_=false;int attempts_=0,authRetries_=0;
+    QQueue<QString> seenOrder_;QSet<QString> seen_;quint64 generation_=0,session_=0;
+    bool sending_=false,blocked_=false;
+    bool visible_=false,ready_=false,refreshing_=false,finding_=false,streamActive_=false,viewerRequest_=false,fallback_=false,fallbackPending_=false,streamBatchReceived_=false;int attempts_=0,authRetries_=0;
 };
 }
 

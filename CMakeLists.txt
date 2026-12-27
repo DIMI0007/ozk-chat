@@ -34,6 +34,7 @@ add_library(${CMAKE_PROJECT_NAME} MODULE
   src/kick_wire.hpp
   src/youtube_chat.cpp
   src/youtube_chat.hpp
+  src/youtube_recovery.hpp
   src/youtube_wire.hpp)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE OBS::libobs OBS::obs-frontend-api Qt6::Core Qt6::Widgets Qt6::Network Qt6::WebSockets crypt32)
 target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE STREAM_CHAT_VERSION="${PROJECT_VERSION}")
@@ -96,7 +97,7 @@ if(MSVC)
 endif()
 
 add_executable(stream-chat-personal-app-tests tests/test_personal_apps.cpp src/twitch_chat.cpp src/youtube_chat.cpp src/oauth_loopback.hpp)
-target_compile_definitions(stream-chat-personal-app-tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
+target_compile_definitions(stream-chat-personal-app-tests PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX STREAM_CHAT_TEST)
 target_link_libraries(stream-chat-personal-app-tests PRIVATE Qt6::Core Qt6::Gui Qt6::Network Qt6::WebSockets crypt32)
 add_test(NAME personal-platform-applications COMMAND stream-chat-personal-app-tests)
 set_tests_properties(personal-platform-applications PROPERTIES ENVIRONMENT_MODIFICATION

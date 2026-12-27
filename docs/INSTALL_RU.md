@@ -1,6 +1,6 @@
 # Установка OZK Chat в OBS Studio 33 (Windows x64)
 
-1. Скачайте архив **OZKChat-0.4.8-OBS33-Windows-x64** из [последней успешной сборки](https://github.com/DIMI0007/ozk-chat/actions/workflows/build-windows.yml) и распакуйте его.
+1. Скачайте архив **OZKChat-0.4.10-OBS33-Windows-x64** из [раздела загрузки](https://github.com/DIMI0007/ozk-chat/releases/tag/v0.4.10) и распакуйте его.
 2. Полностью закройте OBS. При обновлении сохраните копию прежней папки `stream-chat-obs`.
 3. Выберите папку установки:
    - Обычная OBS или OBS из Steam: откройте через **Win+R** путь `C:\ProgramData\obs-studio\plugins\`.
